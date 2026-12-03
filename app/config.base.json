@@ -1,0 +1,39 @@
+{
+  "_comment": "Valores COMUNES de la app compartida (sin datos privados). Cada persona va en el secreto USERS. Estos valores (precios, instalación) son los de por defecto; una persona puede sobreescribirlos usando el formato JSON de USERS.",
+
+  "countryCode": "34",
+  "baseUrl": "https://eu1-developer.deyecloud.com",
+
+  "instalacion": {
+    "bateria_kwh": 10.24,
+    "soc_suelo": 20,
+    "soc_reserva_valle": 50,
+    "carga_red_kw": 2.0,
+    "carga_solar_kw": 5.9,
+    "inversor_kw": 6.0,
+    "potencia_contratada_kw": 3.3,
+    "precio_valle_eur_kwh": 0.10,
+    "precio_punta_eur_kwh": 0.21,
+    "valle": {"inicio": 1, "fin": 8},
+    "consumo_diario_kwh_estimado": 10
+  },
+
+  "precios": {
+    "compra": {
+      "modo": "tramos",
+      "fijo": 0.15,
+      "tramos": [
+        {"nombre": "valle", "horas": [[0, 8]], "findesemana": true, "precio": 0.10},
+        {"nombre": "llano", "horas": [[8, 10], [14, 18], [22, 24]], "precio": 0.15},
+        {"nombre": "punta", "horas": [[10, 14], [18, 22]], "precio": 0.21}
+      ]
+    },
+    "excedente": {
+      "modo": "fijo",
+      "fijo": 0.06,
+      "tramos": [
+        {"nombre": "todo el día", "horas": [[0, 24]], "precio": 0.06}
+      ]
+    }
+  }
+}
