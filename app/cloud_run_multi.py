@@ -326,7 +326,9 @@ def main():
             with open(os.path.join(SITE, "d", rid + ".json"), "w", encoding="utf-8") as fh:
                 fh.write(payload)
             _guardar_estado(rid, sellado)
-            print(f"usuario {i}/{nbuild}: OK")
+            cv, pk = st.get("curvas") or {}, (st.get("picos") or {}).get("dias") or {}
+            print(f"usuario {i}/{nbuild}: OK · curvas de {sum(v.get('n', 0) for v in cv.values())} días en {len(cv)} meses"
+                  f" · picos de {sum(1 for v in pk.values() if 'i' in v)} días")
             ok += 1
         except Exception as e:
             print(f"usuario {i}/{nbuild}: ERROR ({e})")
