@@ -64,6 +64,18 @@ Para activarlo:
 El token viaja **dentro** del panel cifrado de quien lo recibe: solo se puede sacar entrando con
 esa contraseña. Los demás ni ven esos bytes. La rama del repo debe llamarse **`main`**.
 
+## Ajustes desde la web
+
+En la pestaña **Ajustes** cada persona cambia sus precios de luz, su contrato de potencia (P1, P2 y
+€/kW·día), su batería e inversor; en **Paneles 3D**, sus placas. Al pulsar **Guardar** los datos se
+envían **cifrados con su contraseña** y su panel se regenera en 1–3 min. Nadie más puede leerlos ni
+cambiarlos. Para poder guardar hace falta tener el botón «Actualizar ahora» (ver arriba: `BOTON_PARA`
+con `*` se lo da a todos). Lo guardado desde la web manda sobre lo que ponga el secreto `USERS`.
+
+En **Análisis → Picos y potencia** se ven los picos máximos (compra, consumo, producción y vertido)
+de 7 días a 1 año y la potencia recomendada. El historial de picos se va llenando solo, unos 25 días
+por actualización, hasta completar un año.
+
 ## Notas
 
 - `USERS` contiene contraseñas: solo lo ve el robot de GitHub (cifrado), nunca aparece en la web

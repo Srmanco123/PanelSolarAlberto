@@ -9,6 +9,10 @@ on:
         description: "route_id de UNA persona a actualizar (vacio = todas). Lo usa el boton."
         required: false
         default: ""
+      ajustes:
+        description: "Ajustes cifrados que manda la web al pulsar «Guardar ajustes» (vacío = ninguno)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -33,6 +37,12 @@ jobs:
           cache: pip
           cache-dependency-path: app/requirements.txt
       - run: pip install -q -r app/requirements.txt
+      - name: Recuperar estado cifrado (ajustes + picos)
+        uses: actions/cache@v4
+        with:
+          path: .estado
+          key: estado-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: estado-
       - name: Generar paneles cifrados
         run: python app/cloud_run_multi.py
         env:
@@ -40,6 +50,7 @@ jobs:
           PANEL_DISPATCH_TOKEN: ${{ secrets.PANEL_DISPATCH_TOKEN }}   # opcional: boton «Actualizar ahora»
           BOTON_PARA: ${{ secrets.BOTON_PARA }}                       # opcional: a quien se le da el boton
           SOLO: ${{ github.event.inputs.solo }}                       # el boton lo rellena: actualiza 1
+          AJUSTES: ${{ github.event.inputs.ajustes }}                 # ajustes cifrados desde la web
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site

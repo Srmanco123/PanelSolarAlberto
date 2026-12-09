@@ -21,10 +21,11 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SITE = os.path.join(ROOT, "_site")
+CACHE = os.path.join(ROOT, ".estado")          # lo guarda/restaura actions/cache entre ejecuciones
 
 CAMPOS = ("email", "appId", "appSecret", "password")
 LIMPIAR_DIRS = ("data", "models")
-LIMPIAR_FILES = ("token_cache.json", "config.json", "clave-web.json", "clave-web.salt", "snapshot-panel.html")
+LIMPIAR_FILES = ("token_cache.json", "config.json", "clave-web.json", "clave-web.salt", "snapshot-panel.html", "picos.json")
 
 
 def mask(valor):
@@ -99,7 +100,7 @@ def _fetch_live(url):
     return None
 
 
-def build_panel_html(cfg, env, boton_env=None):
+def build_panel_html(cfg, env, boton_env=None, picos=None):
     """Escribe la config, corre los 3 pasos y devuelve el HTML del panel (sin cifrar).
 
     Si boton_env trae {PANEL_DISPATCH_TOKEN, GITHUB_REPOSITORY}, el paso del Panel se corre con
@@ -110,6 +111,8 @@ def build_panel_html(cfg, env, boton_env=None):
         json.dump(cfg, fh, ensure_ascii=False)
     with open(os.path.join(HERE, "clave-web.json"), "w", encoding="utf-8") as fh:
         json.dump({"usar_deye": True}, fh)
+    with open(os.path.join(HERE, "picos.json"), "w", encoding="utf-8") as fh:
+        json.dump(picos or {"v": 1, "dias": {}}, fh)
 
     panel_args = ["snapshot.py"] + (["--boton"] if boton_env else [])
     panel_env = {**env, **boton_env} if boton_env else env
@@ -136,9 +139,35 @@ def build_panel_html(cfg, env, boton_env=None):
         return fh.read()
 
 
+def _estado_previo(rid, base_url):
+    """Copias del estado cifrado de una persona: la de la caché de Actions y la publicada.
+    Devuelve (lista_de_textos, red_ok)."""
+    import estado
+    copias = []
+    try:
+        with open(os.path.join(CACHE, "d", rid + ".estado.json"), encoding="utf-8") as fh:
+            copias.append(fh.read())
+    except OSError:
+        pass
+    red_ok = True
+    if base_url:
+        txt, red_ok = estado.descargar(base_url + "d/" + rid + ".estado.json")
+        copias.append(txt)
+    return copias, red_ok
+
+
+def _guardar_estado(rid, texto):
+    for dest in (os.path.join(SITE, "d", rid + ".estado.json"), os.path.join(CACHE, "d", rid + ".estado.json")):
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, "w", encoding="utf-8") as fh:
+            fh.write(texto)
+
+
 def main():
     sys.path.insert(0, HERE)
     import lock_multi
+    import ajustes
+    import estado
 
     users = parse_users(os.environ.get("USERS", ""))
     total = len(users)
@@ -180,10 +209,12 @@ def main():
 
     shutil.rmtree(SITE, ignore_errors=True)
     os.makedirs(os.path.join(SITE, "d"), exist_ok=True)
+    base_url = _pages_base(repo)
+    ajustes_blob = os.environ.get("AJUSTES", "").strip()
+    ajustes_usados = False
 
     seeded = 0
     if solo:
-        base_url = _pages_base(repo)
         if not base_url:
             sys.exit("Modo SOLO sin saber la URL publicada (falta GITHUB_REPOSITORY/PAGES_URL).")
         for u in users:
@@ -195,6 +226,11 @@ def main():
                 with open(os.path.join(SITE, "d", rid + ".json"), "wb") as fh:
                     fh.write(data)
                 seeded += 1
+            if rid != solo:                  # su estado cifrado (ajustes + picos) tal cual, el más nuevo
+                copias, _ = _estado_previo(rid, base_url)
+                mejor = estado.mas_reciente(copias)
+                if mejor:
+                    _guardar_estado(rid, mejor)
         print(f"Modo SOLO: conservados {seeded} panel(es) ya publicados; se reconstruye 1.")
 
     ok = fail = 0
@@ -212,7 +248,31 @@ def main():
                      "PANEL_DISPATCH_SOLO": lock_multi.route_id(u["email"])} if dar_boton else None
         wipe()
         try:
-            html = build_panel_html(cfg, env, boton_env)
+            rid = lock_multi.route_id(u["email"])
+            key = estado.clave(u["email"], u["password"], lock_multi._salt_email(u["email"]))
+            copias, red_ok = _estado_previo(rid, base_url)
+            st = estado.mas_reciente(copias, key)
+            if st is None:
+                if not red_ok and not any(copias):
+                    raise RuntimeError("no se pudo leer su estado anterior (red); se conserva lo publicado")
+                st = {}
+            if ajustes_blob and not ajustes_usados:
+                nuevo = estado.abrir_ajustes(ajustes_blob, key)
+                if nuevo is not None:            # solo lo abre la persona que lo cifró con su contraseña
+                    ajustes_usados = True
+                    try:
+                        limpio, avisos = ajustes.limpiar(nuevo["ajustes"])
+                        st["ajustes"] = ajustes.mezclar(st.get("ajustes"), limpio)
+                        print(f"usuario {i}/{nbuild}: ajustes nuevos guardados")
+                    except ajustes.AjusteError as e:
+                        print(f"usuario {i}/{nbuild}: ajustes recibidos con un error ({e}); se ignoran")
+            cfg = ajustes.aplicar(cfg, st.get("ajustes"))
+            html = build_panel_html(cfg, env, boton_env, st.get("picos"))
+            try:
+                with open(os.path.join(HERE, "picos.json"), encoding="utf-8") as fh:
+                    st["picos"] = json.load(fh)
+            except (OSError, ValueError):
+                pass
             if not dar_boton and ('id="snap-now"' in html or (tok and tok in html)):
                 raise RuntimeError("este panel no deberia llevar boton ni token")
             payload = lock_multi.payload(html, u["email"], u["password"])
@@ -220,15 +280,35 @@ def main():
             for s in fugas:
                 if s and len(str(s)) >= 4 and str(s) in payload:
                     raise RuntimeError("el cifrado contendria un dato en claro")
-            rid = lock_multi.route_id(u["email"])
+            sellado = estado.sellar(st, key)
+            for s in fugas:
+                if s and len(str(s)) >= 4 and str(s) in sellado:
+                    raise RuntimeError("el estado cifrado contendria un dato en claro")
             with open(os.path.join(SITE, "d", rid + ".json"), "w", encoding="utf-8") as fh:
                 fh.write(payload)
+            _guardar_estado(rid, sellado)
             print(f"usuario {i}/{nbuild}: OK")
             ok += 1
         except Exception as e:
             print(f"usuario {i}/{nbuild}: ERROR ({e})")
             fail += 1
+            # que no desaparezca su panel: se conserva la versión ya publicada (y su estado)
+            if base_url and u.get("email"):
+                rid = lock_multi.route_id(u["email"])
+                dest = os.path.join(SITE, "d", rid + ".json")
+                if not os.path.exists(dest):
+                    data = _fetch_live(base_url + "d/" + rid + ".json")
+                    if data:
+                        with open(dest, "wb") as fh:
+                            fh.write(data)
+                        seeded += 1
+                copias, _ = _estado_previo(rid, base_url)
+                mejor = estado.mas_reciente(copias)
+                if mejor:
+                    _guardar_estado(rid, mejor)
     wipe()
+    if ajustes_blob and not ajustes_usados:
+        print("Llegaron ajustes pero ninguna persona pudo abrirlos (¿contraseña cambiada?); se ignoran.")
 
     # En modo SOLO, aunque el reconstruido falle, publicamos para conservar los paneles ajenos
     # (el fallido mantiene su version anterior sembrada). En modo completo, 0 paneles = no publicar.
