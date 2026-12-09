@@ -135,6 +135,9 @@ def build_panel_html(cfg, env, boton_env=None, picos=None):
             ult = re.sub(r"https?://\S+", "<url>", ult)          # las URLs llevan ids/coordenadas
             ult = re.sub(r"-?\d{1,3}\.\d{3,}", "<num>", ult)
             raise RuntimeError(f"{nombre}: {ult}")
+        for ln in r.stdout.splitlines():             # solo recuentos y fechas
+            if ln.startswith("INFO curvas:"):
+                print("   " + re.sub(r"https?://\S+", "<url>", ln[5:])[:200])
     with open(os.path.join(HERE, "snapshot-panel.html"), encoding="utf-8") as fh:
         return fh.read()
 
