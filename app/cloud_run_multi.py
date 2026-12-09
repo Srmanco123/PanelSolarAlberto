@@ -24,7 +24,7 @@ SITE = os.path.join(ROOT, "_site")
 CACHE = os.path.join(ROOT, ".estado")          # lo guarda/restaura actions/cache entre ejecuciones
 
 CAMPOS = ("email", "appId", "appSecret", "password")
-LIMPIAR_DIRS = ("data", "models")
+LIMPIAR_DIRS = ("data", "models", "curvas")
 LIMPIAR_FILES = ("token_cache.json", "config.json", "clave-web.json", "clave-web.salt", "snapshot-panel.html", "picos.json")
 
 
@@ -163,6 +163,36 @@ def _guardar_estado(rid, texto):
             fh.write(texto)
 
 
+def _leer_mes(rid, base_url):
+    """Función que da las copias cifradas de un mes de curvas de esa persona (caché o web publicada)."""
+    import estado
+
+    def leer(m):
+        try:
+            with open(os.path.join(CACHE, "c", rid, m + ".json"), encoding="utf-8") as fh:
+                return [fh.read()]
+        except OSError:
+            return [estado.descargar(base_url + "c/" + rid + "/" + m + ".json")[0]] if base_url else []
+    return leer
+
+
+def _conservar_curvas(u, rid, base_url):
+    """Vuelve a publicar tal cual las curvas mensuales de alguien que no se reconstruye ahora."""
+    import estado
+    import lock_multi
+    key = estado.clave(u["email"], u["password"], lock_multi._salt_email(u["email"]))
+    copias, _ = _estado_previo(rid, base_url)
+    st = estado.mas_reciente(copias, key) or {}
+    leer = _leer_mes(rid, base_url)
+    for m in (st.get("curvas") or {}):
+        txt = estado.mas_reciente(leer(m))
+        if txt:
+            for dest in (os.path.join(SITE, "c", rid), os.path.join(CACHE, "c", rid)):
+                os.makedirs(dest, exist_ok=True)
+                with open(os.path.join(dest, m + ".json"), "w", encoding="utf-8") as fh:
+                    fh.write(txt)
+
+
 def main():
     sys.path.insert(0, HERE)
     import lock_multi
@@ -231,6 +261,10 @@ def main():
                 mejor = estado.mas_reciente(copias)
                 if mejor:
                     _guardar_estado(rid, mejor)
+                try:
+                    _conservar_curvas(u, rid, base_url)
+                except Exception:
+                    pass
         print(f"Modo SOLO: conservados {seeded} panel(es) ya publicados; se reconstruye 1.")
 
     ok = fail = 0
@@ -267,7 +301,12 @@ def main():
                     except ajustes.AjusteError as e:
                         print(f"usuario {i}/{nbuild}: ajustes recibidos con un error ({e}); se ignoran")
             cfg = ajustes.aplicar(cfg, st.get("ajustes"))
+            carpeta = os.path.join(HERE, "curvas")
+            shutil.rmtree(carpeta, ignore_errors=True)
+            meses_completos = estado.curvas_preparar(st.get("curvas"), _leer_mes(rid, base_url), key, carpeta)
             html = build_panel_html(cfg, env, boton_env, st.get("picos"))
+            st["curvas"] = estado.curvas_publicar(carpeta, meses_completos, key,
+                                                  [os.path.join(SITE, "c", rid), os.path.join(CACHE, "c", rid)])
             try:
                 with open(os.path.join(HERE, "picos.json"), encoding="utf-8") as fh:
                     st["picos"] = json.load(fh)
@@ -306,6 +345,10 @@ def main():
                 mejor = estado.mas_reciente(copias)
                 if mejor:
                     _guardar_estado(rid, mejor)
+                try:
+                    _conservar_curvas(u, rid, base_url)
+                except Exception:
+                    pass
     wipe()
     if ajustes_blob and not ajustes_usados:
         print("Llegaron ajustes pero ninguna persona pudo abrirlos (¿contraseña cambiada?); se ignoran.")
